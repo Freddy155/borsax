@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: borsax
+      POSTGRES_PASSWORD: borsax
+      POSTGRES_DB: borsax
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U borsax"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  borsax:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://borsax:borsax@postgres:5432/borsax?sslmode=disable
+      HTTP_ADDR: 0.0.0.0:8080
+      MUBASHER_USERNAME: ${MUBASHER_USERNAME:-}
+      MUBASHER_PASSWORD: ${MUBASHER_PASSWORD:-}
+      MUBASHER_PRICE_PASSWORD: ${MUBASHER_PRICE_PASSWORD:-******}
+      ADMIN_USER: ${ADMIN_USER:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      BORSAX_PINS: ${BORSAX_PINS:-}
+      EXCHANGE: ${EXCHANGE:-CASE}
+      STALE_AFTER: ${STALE_AFTER:-30}
+      INDEX_SYMBOLS: ${INDEX_SYMBOLS:-EGX30,EGX33,EGX70,EGX100}
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-off}
+      MAIL_FROM: ${MAIL_FROM:-}
+      ALERT_COOLDOWN: ${ALERT_COOLDOWN:-900}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    ports:
+      - "127.0.0.1:8787:8080"
+    volumes:
+      - borsax-config:/root/.config/borsax
+
+volumes:
+  pgdata:
+  borsax-config:

@@ -1,0 +1,11 @@
+.env
+references/
+mtrade-cli/
+data/credentials.json
+*.db
+/borsax
+macos-rust-gui/target/
+.DS_Store
+.idea/
+.vscode/
+AGENTS.md

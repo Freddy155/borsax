@@ -1,0 +1,723 @@
+openapi: 3.0.3
+info:
+  title: BorsaX
+  version: "1.0.0"
+  description: |
+    One API for broker data kept in one store. The feed served today is Mubasher Trade (Egyptian Exchange).
+    Authenticate with `Authorization: Bearer` or `?token=`.
+    A feed API key can read the market, pin symbols, and open `/ws`.
+    An admin session is required for `/me`, tokens, mail, watchlists, alerts, portfolios, and statements.
+servers:
+  - url: /
+security:
+  - bearer: []
+  - tokenQuery: []
+tags:
+  - name: Market
+  - name: Admin
+  - name: Portfolio
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+    tokenQuery:
+      type: apiKey
+      in: query
+      name: token
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: {type: string}
+    Quote:
+      type: object
+      properties:
+        key: {type: string}
+        exchange: {type: string}
+        symbol: {type: string}
+        description: {type: string}
+        last: {type: number, nullable: true}
+        bid: {type: number, nullable: true}
+        ask: {type: number, nullable: true}
+        bid_qty: {type: number, nullable: true}
+        ask_qty: {type: number, nullable: true}
+        last_qty: {type: number, nullable: true}
+        change: {type: number, nullable: true}
+        pct_change: {type: number, nullable: true}
+        volume: {type: number, nullable: true}
+        trades: {type: number, nullable: true}
+        high: {type: number, nullable: true}
+        low: {type: number, nullable: true}
+        open: {type: number, nullable: true}
+        close: {type: number, nullable: true}
+        ts: {type: string, format: date-time}
+    Instrument:
+      type: object
+      properties:
+        exchange: {type: string}
+        symbol: {type: string}
+        name: {type: string}
+        kind: {type: string, enum: [equity, index]}
+        meta: {type: object, additionalProperties: {type: string}}
+        updated_at: {type: string, format: date-time}
+    Bar:
+      type: object
+      properties:
+        exchange: {type: string}
+        symbol: {type: string}
+        interval: {type: string, enum: ["1d", "1m"]}
+        bucket: {type: string, format: date-time}
+        open: {type: number}
+        high: {type: number}
+        low: {type: number}
+        close: {type: number}
+        volume: {type: number}
+    Trade:
+      type: object
+      properties:
+        exchange: {type: string}
+        symbol: {type: string}
+        ts: {type: string, format: date-time}
+        price: {type: number, nullable: true}
+        size: {type: number, nullable: true}
+        side: {type: string}
+        seq: {type: integer, nullable: true}
+        feed_time: {type: string}
+    Level:
+      type: object
+      properties:
+        bid_price: {type: number, nullable: true}
+        bid_qty: {type: number, nullable: true}
+        ask_price: {type: number, nullable: true}
+        ask_qty: {type: number, nullable: true}
+    Book:
+      type: object
+      properties:
+        exchange: {type: string}
+        symbol: {type: string}
+        levels: {type: array, items: {$ref: "#/components/schemas/Level"}}
+        ts: {type: string, format: date-time}
+    Token:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, nullable: true}
+        last_used_at: {type: string, format: date-time, nullable: true}
+        request_count: {type: integer}
+        ws_messages: {type: integer}
+        bytes_in: {type: integer}
+        bytes_out: {type: integer}
+        token: {type: string, description: Returned only by POST /tokens.}
+        daily:
+          type: array
+          items:
+            type: object
+            properties:
+              day: {type: string, format: date}
+              request_count: {type: integer}
+              ws_messages: {type: integer}
+              bytes_in: {type: integer}
+              bytes_out: {type: integer}
+    Watchlist:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        symbols: {type: array, items: {type: string}}
+        created_at: {type: string, format: date-time}
+    Alert:
+      type: object
+      properties:
+        id: {type: integer}
+        exchange: {type: string}
+        symbol: {type: string}
+        kind: {type: string, enum: [price_above, price_below, pct_above, pct_below, volume_above]}
+        threshold: {type: number}
+        email: {type: string}
+        cooldown_seconds: {type: integer}
+        last_sent: {type: string, format: date-time}
+        enabled: {type: boolean}
+    Mail:
+      type: object
+      properties:
+        transport: {type: string, enum: [off, smtp, resend]}
+        smtp_host: {type: string}
+        smtp_port: {type: string}
+        smtp_user: {type: string}
+        mail_from: {type: string}
+        smtp_password_set: {type: boolean}
+        resend_api_key_set: {type: boolean}
+    Holding:
+      type: object
+      properties:
+        exchange: {type: string}
+        symbol: {type: string}
+        description: {type: string}
+        quantity: {type: number}
+        avg_cost: {type: number}
+        last: {type: number, nullable: true}
+        market_value: {type: number, nullable: true}
+        cost: {type: number}
+        unrealized: {type: number, nullable: true}
+        weight: {type: number, nullable: true}
+    Totals:
+      type: object
+      properties:
+        cost: {type: number}
+        market_value: {type: number, nullable: true}
+        unrealized: {type: number, nullable: true}
+  parameters:
+    symbol:
+      name: symbol
+      in: path
+      required: true
+      schema: {type: string}
+      description: COMI or CASE~COMI
+    id:
+      name: id
+      in: path
+      required: true
+      schema: {type: integer}
+paths:
+  /health:
+    get:
+      tags: [Market]
+      security: []
+      summary: Price session health
+      responses:
+        "200":
+          description: Phoenix status. stale is true only inside the EGX session window when the feed is down or the last quote is older than STALE_AFTER.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  phoenix: {type: boolean}
+                  symbols: {type: integer}
+                  last_quote: {type: string, format: date-time}
+                  last_error: {type: string}
+                  stale: {type: boolean}
+                  backfill: {type: string}
+  /login:
+    post:
+      tags: [Admin]
+      security: []
+      summary: Admin login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string}
+      responses:
+        "200":
+          description: Session bearer, valid for 7 days.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string}
+                  token_id: {type: integer}
+                  expires_at: {type: string, format: date-time}
+        "401":
+          description: Bad credentials
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /me:
+    get:
+      tags: [Admin]
+      summary: Current admin
+      responses:
+        "200":
+          description: Admin username
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  username: {type: string}
+  /tokens:
+    get:
+      tags: [Admin]
+      summary: List API keys
+      responses:
+        "200":
+          description: Keys, without secrets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens: {type: array, items: {$ref: "#/components/schemas/Token"}}
+    post:
+      tags: [Admin]
+      summary: Create an API key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                expires_at: {type: string, format: date-time}
+      responses:
+        "201":
+          description: The secret is returned once.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Token"}
+  /tokens/{id}:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      tags: [Admin]
+      summary: One API key, with daily usage
+      responses:
+        "200":
+          description: Key plus daily rows dated in Africa/Cairo
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Token"}
+    patch:
+      tags: [Admin]
+      summary: Set or clear key expiry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expires_at: {type: string, format: date-time, nullable: true}
+      responses:
+        "200":
+          description: Updated key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Token"}
+    delete:
+      tags: [Admin]
+      summary: Revoke an API key
+      responses:
+        "204": {description: Revoked}
+  /settings/mail:
+    get:
+      tags: [Admin]
+      summary: Mail settings
+      responses:
+        "200":
+          description: Secrets are flags, not values.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Mail"}
+    put:
+      tags: [Admin]
+      summary: Save mail settings
+      description: An empty smtp_password or resend_api_key keeps the saved secret.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transport]
+              properties:
+                transport: {type: string, enum: [off, smtp, resend]}
+                smtp_host: {type: string}
+                smtp_port: {type: string}
+                smtp_user: {type: string}
+                smtp_password: {type: string}
+                mail_from: {type: string}
+                resend_api_key: {type: string}
+      responses:
+        "200":
+          description: Saved settings
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Mail"}
+  /watchlists:
+    get:
+      tags: [Admin]
+      summary: List watchlists
+      responses:
+        "200":
+          description: Watchlists
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  watchlists: {type: array, items: {$ref: "#/components/schemas/Watchlist"}}
+    post:
+      tags: [Admin]
+      summary: Create a watchlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, symbols]
+              properties:
+                name: {type: string}
+                symbols: {type: array, items: {type: string}, description: COMI or CASE~COMI. Cap 200.}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Watchlist"}
+  /watchlists/{id}:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      tags: [Admin]
+      summary: One watchlist
+      responses:
+        "200":
+          description: Watchlist
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Watchlist"}
+    put:
+      tags: [Admin]
+      summary: Replace a watchlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, symbols]
+              properties:
+                name: {type: string}
+                symbols: {type: array, items: {type: string}}
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Watchlist"}
+    delete:
+      tags: [Admin]
+      summary: Delete a watchlist
+      responses:
+        "204": {description: Deleted}
+  /indices:
+    get:
+      tags: [Market]
+      summary: EGX30, EGX33, EGX70, EGX100
+      responses:
+        "200":
+          description: Main indices in that order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  indices: {type: array, items: {$ref: "#/components/schemas/Quote"}}
+  /instruments:
+    get:
+      tags: [Market]
+      summary: Symbol master
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: kind
+          in: query
+          schema: {type: string, enum: [index, equity]}
+      responses:
+        "200":
+          description: Instruments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  instruments: {type: array, items: {$ref: "#/components/schemas/Instrument"}}
+  /quotes:
+    get:
+      tags: [Market]
+      summary: Latest quotes
+      parameters:
+        - {name: sort, in: query, schema: {type: string, enum: [pct_change, volume, symbol, change, price]}}
+        - {name: dir, in: query, schema: {type: string, enum: [asc, desc]}}
+        - {name: limit, in: query, schema: {type: integer, default: 500}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: kind, in: query, schema: {type: string, enum: [index, equity]}}
+        - {name: min_price, in: query, schema: {type: number}}
+        - {name: max_price, in: query, schema: {type: number}}
+        - {name: min_change, in: query, schema: {type: number}}
+        - {name: max_change, in: query, schema: {type: number}}
+        - {name: min_pct, in: query, schema: {type: number}}
+        - {name: max_pct, in: query, schema: {type: number}}
+        - {name: min_volume, in: query, schema: {type: number}}
+      responses:
+        "200":
+          description: Quotes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  quotes: {type: array, items: {$ref: "#/components/schemas/Quote"}}
+  /quotes/{symbol}:
+    get:
+      tags: [Market]
+      summary: One quote
+      parameters: [{$ref: "#/components/parameters/symbol"}]
+      responses:
+        "200":
+          description: Quote
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Quote"}
+        "404":
+          description: Unknown symbol
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /bars/{symbol}:
+    get:
+      tags: [Market]
+      summary: OHLC bars
+      parameters:
+        - {$ref: "#/components/parameters/symbol"}
+        - {name: interval, in: query, schema: {type: string, enum: ["1d", "1m"], default: "1d"}}
+        - {name: from, in: query, schema: {type: string, format: date-time}, description: RFC3339}
+        - {name: to, in: query, schema: {type: string, format: date-time}, description: RFC3339}
+      responses:
+        "200":
+          description: Bars
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bars: {type: array, items: {$ref: "#/components/schemas/Bar"}}
+  /trades/{symbol}:
+    get:
+      tags: [Market]
+      summary: Recent trades
+      parameters:
+        - {$ref: "#/components/parameters/symbol"}
+        - {name: limit, in: query, schema: {type: integer, default: 50, maximum: 500}}
+      responses:
+        "200":
+          description: Trades
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trades: {type: array, items: {$ref: "#/components/schemas/Trade"}}
+  /books/{symbol}:
+    get:
+      tags: [Market]
+      summary: Order book
+      description: Depth is collected only while the symbol is pinned, up to 20 symbols.
+      parameters: [{$ref: "#/components/parameters/symbol"}]
+      responses:
+        "200":
+          description: Book
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Book"}
+  /pins/{symbol}:
+    parameters: [{$ref: "#/components/parameters/symbol"}]
+    put:
+      tags: [Market]
+      summary: Pin a symbol for depth, trades, and 1-minute bars
+      responses:
+        "204": {description: Pinned}
+        "429":
+          description: Detail cap reached
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+    delete:
+      tags: [Market]
+      summary: Unpin a symbol
+      responses:
+        "204": {description: Unpinned}
+  /alerts:
+    get:
+      tags: [Admin]
+      summary: List alert rules
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alerts: {type: array, items: {$ref: "#/components/schemas/Alert"}}
+    post:
+      tags: [Admin]
+      summary: Create an alert rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Alert"}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Alert"}
+  /alerts/{id}:
+    delete:
+      tags: [Admin]
+      summary: Delete an alert rule
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "204": {description: Deleted}
+  /portfolios:
+    get:
+      tags: [Portfolio]
+      summary: Imported security accounts
+      responses:
+        "200":
+          description: Accounts and holding counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  portfolios:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        sec_acc_num: {type: string}
+                        status: {type: string}
+                        imported_at: {type: string, format: date-time}
+                        holdings: {type: integer}
+  /portfolios/import:
+    post:
+      tags: [Portfolio]
+      summary: Refresh holdings from the open Mubasher Trade login
+      description: Does not open a second login. Returns 503 when the price session is down.
+      responses:
+        "200":
+          description: Accounts after the import
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  portfolios:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        sec_acc_num: {type: string}
+                        holdings: {type: integer}
+        "503":
+          description: Price session down or the import failed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /portfolios/{account}/holdings:
+    get:
+      tags: [Portfolio]
+      summary: Current holdings, valued with live quotes
+      parameters:
+        - name: account
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Book
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sec_acc_num: {type: string}
+                  status: {type: string}
+                  imported_at: {type: string, format: date-time}
+                  holdings: {type: array, items: {$ref: "#/components/schemas/Holding"}}
+                  totals: {$ref: "#/components/schemas/Totals"}
+  /statements:
+    get:
+      tags: [Portfolio]
+      summary: List holding statements
+      responses:
+        "200":
+          description: Statement metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statements:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        sec_acc_num: {type: string}
+                        as_of: {type: string, format: date-time}
+    post:
+      tags: [Portfolio]
+      summary: Freeze a statement of holdings
+      description: Omit sec_acc_num only when exactly one portfolio is stored.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sec_acc_num: {type: string}
+      responses:
+        "201":
+          description: Created statement
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: integer}
+                  sec_acc_num: {type: string}
+                  as_of: {type: string, format: date-time}
+        "400":
+          description: More than one account and sec_acc_num was omitted
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /statements/{id}:
+    get:
+      tags: [Portfolio]
+      summary: Download a statement PDF
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+  /ws:
+    get:
+      tags: [Market]
+      summary: Quote stream
+      description: |
+        WebSocket, not a request/response call. On connect the server sends
+        `{"type":"snapshot","app":"borsax","quotes":[...]}`. Then `{"type":"quote","app":"borsax","data":{...}}`.
+        Client messages: `{"action":"subscribe","symbol":"COMI","channels":["book","trades"]}`,
+        `{"action":"unsubscribe","symbol":"COMI"}`, `{"action":"ping"}`, `{"action":"snapshot"}`.
+        The token may be passed as `?token=`.
+      responses:
+        "101": {description: Switching protocols}
